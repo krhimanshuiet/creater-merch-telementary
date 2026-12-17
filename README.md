@@ -20,6 +20,7 @@ npm run dev         # Starts storefront + Live Telemetry Inspector on http://loc
 npm run test:e2e    # Runs Playwright automated telemetry network QA suite
 ```
 
+```mermaid
 flowchart LR
     U["1. Shopper Action\n(Clicks Add to Cart / Checkout)"] -->|"Typed React callback\n(No CSS scraping)"| SDK["2. @merch/telemetry-sdk\n(Zod Schema + Consent Gate)"]
     SDK -->|"If CMP not answered yet"| Q1["preConsentQueue\n(Memory Buffer, max 100)\n0 Network Calls / 0 Cookies"]
@@ -30,3 +31,4 @@ flowchart LR
     PXY -->|"Runs real sGTM template\nin Node vm"| SGTM["5a. sGTM Sandbox\n(capi-dedup-tag.js)"]
     PXY -->|"Stores browser event\nwith event_id"| CAPI["5b. Mock RudderStack &\nCAPI Deduplicator"]
     CHK["POST /api/checkout\n(Server Order Webhook\nwith SAME event_id)"] -->|"Matches browser event_id"| CAPI
+```
