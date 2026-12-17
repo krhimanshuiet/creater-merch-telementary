@@ -36,4 +36,4 @@ flowchart LR
     CHK["POST /api/checkout\n(Server Order Webhook\nwith SAME event_id)"] -->|"Matches browser event_id"| CAPI
 ```
 
-<div style="position: relative; padding-bottom: 65.06024096385542%; height: 0;"><iframe src="https://www.loom.com/embed/968838add35a436cb62713aaf1b918b5" frameborder="0" webkitallowfullscreen mozallowfullscreen allowfullscreen style="position: absolute; top: 0; left: 0; width: 100%; height: 100%;"></iframe></div>
+https://www.loom.com/share/968838add35a436cb62713aaf1b918b5
