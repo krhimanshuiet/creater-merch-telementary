@@ -1,0 +1,24 @@
+{
+  "name": "creator-merch-telemetry",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Multi-brand typed telemetry SDK, consent orchestrator, 1P CAPI deduplication proxy, and Playwright QA suite",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "dev": "npm run dev --workspace=apps/storefront",
+    "build": "npm run build --workspace=packages/telemetry-sdk && npm run build --workspace=apps/storefront",
+    "typecheck": "npm run typecheck --workspace=packages/telemetry-sdk && npm run typecheck --workspace=apps/storefront",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:e2e": "playwright test"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.51.0",
+    "jsdom": "^26.0.0",
+    "typescript": "^5.7.3",
+    "vitest": "^3.0.7"
+  }
+}
