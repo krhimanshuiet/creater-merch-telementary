@@ -1,10 +1,14 @@
-# GTM Sandboxed JavaScript Custom Template
+# GTM Sandboxed JavaScript Custom Templates
 
-[`capi-dedup-tag.js`](./capi-dedup-tag.js) implements a production-style **Server-Side Google Tag Manager (sGTM)** Meta CAPI Custom Template following GTM's strict sandboxed execution model.
+This directory contains **both Client-Side and Server-Side GTM Sandboxed JS Custom Templates** demonstrating version-controlled, peer-reviewable, unit-tested GTM engineering:
 
-## Key Engineering Controls
-1. **No Raw Global Access:** No `window`, `document`, `fetch`, or `eval`. Every capability is imported via `require(...)` (`getAllEventData`, `sendHttpRequest`, `getCookieValues`, `setCookie`, `sha256Sync`, `makeInteger`, `getTimestampMillis`).
-2. **Hard Consent Gate:** Aborts cleanly before reading cookies or firing outbound HTTP requests unless `x-consent-ad-storage === 'granted'`.
-3. **ITP Cookie Refresh:** Re-sets `_fbc` as an `HttpOnly; Secure; SameSite=Lax` first-party cookie from the sGTM host.
-4. **CAPI Schema Accuracy:** Converts `event_time` from milliseconds to **seconds** (Meta CAPI spec) and normalizes (`trim().toLowerCase()`) + SHA-256 hashes email before sending.
-5. **Unit Tested in Sandbox VM:** [`capi-dedup-tag.test.ts`](./capi-dedup-tag.test.ts) executes the template inside a clean `node:vm` context with zero DOM globals.
+1. **Client-Side GTM Template ([`client-datalayer-bridge-tag.js`](./client-datalayer-bridge-tag.js))**
+   - Uses Client GTM sandboxed APIs (`copyFromDataLayer`, `copyFromWindow`, `callInWindow`, `isConsentGranted`, `sendPixel`, `logToConsole`).
+   - Eliminates fragile DOM scraping by reading typed GA4 `dataLayer` properties (`event`, `event_id`, `ecommerce`).
+   - Respects Google Consent Mode v2 and enforces client-pixel decommissioning when running in `migrated_sgtm_cloud` mode.
+   - Unit tested in [`client-datalayer-bridge-tag.test.ts`](./client-datalayer-bridge-tag.test.ts).
+
+2. **Server-Side GTM (sGTM) Template ([`capi-dedup-tag.js`](./capi-dedup-tag.js))**
+   - Uses sGTM sandboxed APIs (`getAllEventData`, `sendHttpRequest`, `getCookieValues`, `setCookie`, `sha256Sync`, `makeInteger`, `getTimestampMillis`).
+   - Enforces `x-consent-ad-storage === 'granted'`, refreshes `_fbc` as an `HttpOnly; Secure; SameSite=Lax` 1P cookie (ITP mitigation), converts `event_time` to seconds, and SHA-256 hashes PII before calling Meta CAPI.
+   - Executed live by `/api/collect` inside [`sgtm-runner.ts`](../apps/storefront/src/lib/sgtm-runner.ts) and unit tested in [`capi-dedup-tag.test.ts`](./capi-dedup-tag.test.ts).

@@ -1,4 +1,5 @@
 import type { TrackEnvelope } from '@merch/telemetry-sdk';
+import type { SgtmExecutionRecord } from './sgtm-runner';
 
 export type DedupStatus =
   | 'DEDUPLICATED'
@@ -23,6 +24,7 @@ export interface CapiRecord {
 
 interface GlobalCapiState {
   records: Map<string, CapiRecord>;
+  sgtmExecutions: SgtmExecutionRecord[];
   totalRequestsReceived: number;
   lastUpdatedAt: string;
 }
@@ -35,6 +37,7 @@ function getState(): GlobalCapiState {
   if (!globalForCapi.__CM_CAPI_STATE__) {
     globalForCapi.__CM_CAPI_STATE__ = {
       records: new Map<string, CapiRecord>(),
+      sgtmExecutions: [],
       totalRequestsReceived: 0,
       lastUpdatedAt: new Date().toISOString(),
     };
@@ -161,6 +164,11 @@ export function recordServerCapiPurchase(params: {
   return updated;
 }
 
+export function recordSgtmExecution(execution: SgtmExecutionRecord): void {
+  const state = getState();
+  state.sgtmExecutions = [execution, ...state.sgtmExecutions].slice(0, 40);
+}
+
 export function getCapiStatusSnapshot() {
   const state = getState();
   const records = Array.from(state.records.values()).reverse();
@@ -172,12 +180,14 @@ export function getCapiStatusSnapshot() {
     deduplicatedCount,
     lastUpdatedAt: state.lastUpdatedAt,
     records,
+    sgtmExecutions: [...state.sgtmExecutions],
   };
 }
 
 export function resetCapiStore() {
   const state = getState();
   state.records.clear();
+  state.sgtmExecutions = [];
   state.totalRequestsReceived = 0;
   state.lastUpdatedAt = new Date().toISOString();
 }

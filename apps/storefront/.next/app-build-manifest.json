@@ -16,11 +16,6 @@
       "static/chunks/main-app.js",
       "static/chunks/app/api/collect/route.js"
     ],
-    "/checkout/page": [
-      "static/chunks/webpack.js",
-      "static/chunks/main-app.js",
-      "static/chunks/app/checkout/page.js"
-    ],
     "/api/capi-status/route": [
       "static/chunks/webpack.js",
       "static/chunks/main-app.js",

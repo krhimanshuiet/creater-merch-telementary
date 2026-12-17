@@ -1,5 +1,6 @@
 import { type BrandConfig } from './brands';
 import { type ConsentMode, type ConsentPreferences } from './consent';
+import { type DataLayerLogEntry, type PixelMigrationMode, type TagInventoryItem } from './gtm';
 import { type QueueStats } from './queue';
 import { type BrandId, type ClickIdContext, type ConsentSnapshot, type TelemetryEventMap, type TelemetryEventName, type TrackEnvelope } from './schemas';
 import { SafeStorage } from './storage';
@@ -35,10 +36,16 @@ export interface InspectorSnapshot {
     cookies: Record<string, string>;
     recentEvents: InspectorLogEntry[];
     lastTransportResult?: TransportResult;
+    gtm: {
+        migrationMode: PixelMigrationMode;
+        dataLayerHistory: DataLayerLogEntry[];
+        tagInventory: TagInventoryItem[];
+    };
 }
 export interface TelemetryClientOptions {
     brandId?: BrandId;
     consentMode?: ConsentMode;
+    pixelMigrationMode?: PixelMigrationMode;
     maxBatchSize?: number;
     flushIntervalMs?: number;
     maxQueueSize?: number;
@@ -75,12 +82,19 @@ export declare class TelemetryClient {
     private readonly flushIntervalMs;
     private readonly inspectorListeners;
     private recentEvents;
+    private dataLayerHistory;
+    private pixelMigrationMode;
     private lastTransportResult?;
     private teardownLifecycle?;
     constructor(options?: TelemetryClientOptions);
     private bindLifecycleListeners;
     setBrand(brandId: BrandId): void;
     getBrand(): BrandConfig;
+    private syncMigrationWindowFlag;
+    setPixelMigrationMode(mode: PixelMigrationMode): void;
+    getPixelMigrationMode(): PixelMigrationMode;
+    private recordConsentDataLayerEntry;
+    private pushGa4ToDataLayer;
     captureClickIdsFromUrl(search: string): void;
     private syncFirstPartyMarketingCookiesIfAllowed;
     private buildClickIdContext;

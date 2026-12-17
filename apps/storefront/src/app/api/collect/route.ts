@@ -1,6 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { CollectBatchRequestSchema } from '@merch/telemetry-sdk';
-import { recordBrowserTelemetry } from '@/lib/capi-store';
+import { recordBrowserTelemetry, recordSgtmExecution } from '@/lib/capi-store';
+import { runSgtmCapiTemplate, shouldExecuteSgtmTemplate } from '@/lib/sgtm-runner';
+
+export const runtime = 'nodejs';
 
 export async function POST(request: NextRequest) {
   let json: unknown;
@@ -45,6 +48,11 @@ export async function POST(request: NextRequest) {
         firstPartyCookieSet: shouldSet1pSessionCookie,
       }),
     );
+
+    if (shouldExecuteSgtmTemplate(envelope.event)) {
+      const sgtmResult = runSgtmCapiTemplate(envelope, { clientIp, userAgent });
+      recordSgtmExecution(sgtmResult);
+    }
   }
 
   const response = NextResponse.json(

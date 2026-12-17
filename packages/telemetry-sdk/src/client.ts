@@ -7,6 +7,14 @@ import {
   generateFbp,
 } from './clickIds';
 import { ConsentManager, type ConsentMode, type ConsentPreferences } from './consent';
+import {
+  getTagInventory,
+  isGa4EcommerceEvent,
+  toGa4DataLayerEvent,
+  type DataLayerLogEntry,
+  type PixelMigrationMode,
+  type TagInventoryItem,
+} from './gtm';
 import { IdentityManager } from './identity';
 import { BoundedEventQueue, yieldToNextTask, type QueueStats } from './queue';
 import {
@@ -59,11 +67,17 @@ export interface InspectorSnapshot {
   cookies: Record<string, string>;
   recentEvents: InspectorLogEntry[];
   lastTransportResult?: TransportResult;
+  gtm: {
+    migrationMode: PixelMigrationMode;
+    dataLayerHistory: DataLayerLogEntry[];
+    tagInventory: TagInventoryItem[];
+  };
 }
 
 export interface TelemetryClientOptions {
   brandId?: BrandId;
   consentMode?: ConsentMode;
+  pixelMigrationMode?: PixelMigrationMode;
   maxBatchSize?: number;
   flushIntervalMs?: number;
   maxQueueSize?: number;
@@ -111,6 +125,8 @@ export class TelemetryClient {
   private readonly flushIntervalMs: number;
   private readonly inspectorListeners = new Set<InspectorListener>();
   private recentEvents: InspectorLogEntry[] = [];
+  private dataLayerHistory: DataLayerLogEntry[] = [];
+  private pixelMigrationMode: PixelMigrationMode;
   private lastTransportResult?: TransportResult;
 
   private teardownLifecycle?: () => void;
@@ -119,11 +135,16 @@ export class TelemetryClient {
     this.brandConfig = getBrandConfig(options.brandId ?? 'redbubble');
     this.maxBatchSize = options.maxBatchSize ?? 5;
     this.flushIntervalMs = options.flushIntervalMs ?? 1500;
+    this.pixelMigrationMode = options.pixelMigrationMode ?? 'migrated_sgtm_cloud';
 
     this.consentManager = new ConsentManager(
       this.storage,
       this.brandConfig.cookieDomain,
       options.consentMode ?? 'basic',
+    );
+    this.recordConsentDataLayerEntry(
+      'default',
+      this.consentManager.getSnapshot(),
     );
     this.identityManager = new IdentityManager(
       this.storage,
@@ -134,6 +155,7 @@ export class TelemetryClient {
     this.transport = new TelemetryTransport(options.fetchImpl);
 
     if (typeof window !== 'undefined') {
+      this.syncMigrationWindowFlag();
       this.captureClickIdsFromUrl(window.location.search);
       this.syncFirstPartyMarketingCookiesIfAllowed();
       if (options.autoBindLifecycle !== false) {
@@ -143,6 +165,7 @@ export class TelemetryClient {
 
     this.consentManager.subscribe((snapshot) => {
       if (snapshot.status === 'resolved') {
+        this.recordConsentDataLayerEntry('update', snapshot);
         this.syncFirstPartyMarketingCookiesIfAllowed();
         this.processPreConsentBuffer();
       }
@@ -179,6 +202,63 @@ export class TelemetryClient {
 
   getBrand(): BrandConfig {
     return this.brandConfig;
+  }
+
+  private syncMigrationWindowFlag(): void {
+    if (typeof window !== 'undefined') {
+      (window as unknown as Record<string, unknown>).__CM_PIXEL_MIGRATION_MODE__ =
+        this.pixelMigrationMode;
+    }
+  }
+
+  setPixelMigrationMode(mode: PixelMigrationMode): void {
+    this.pixelMigrationMode = mode;
+    this.syncMigrationWindowFlag();
+    this.notifyInspector();
+  }
+
+  getPixelMigrationMode(): PixelMigrationMode {
+    return this.pixelMigrationMode;
+  }
+
+  private recordConsentDataLayerEntry(
+    action: 'default' | 'update',
+    snapshot: ConsentSnapshot,
+  ): void {
+    const entry: DataLayerLogEntry = {
+      id: `dl_consent_${Date.now()}_${this.dataLayerHistory.length}`,
+      event: `consent.${action}`,
+      pushedAt: new Date().toISOString(),
+      blockedByConsent: false,
+      payload: ['consent', action, snapshot.gcmV2],
+    };
+    this.dataLayerHistory = [entry, ...this.dataLayerHistory].slice(0, 40);
+  }
+
+  private pushGa4ToDataLayer(envelope: TrackEnvelope): void {
+    if (envelope.type === 'identify') return;
+
+    const ga4Payload = toGa4DataLayerEvent(envelope);
+    const ga4EventName = String(ga4Payload.event ?? envelope.event);
+
+    if (typeof window !== 'undefined') {
+      window.dataLayer = window.dataLayer || [];
+      // Classic GA4/GTM safeguard: clear previous ecommerce object before pushing new items.
+      if (isGa4EcommerceEvent(ga4EventName)) {
+        window.dataLayer.push({ ecommerce: null });
+      }
+      window.dataLayer.push(ga4Payload);
+    }
+
+    const entry: DataLayerLogEntry = {
+      id: `dl_${envelope.eventId}_${this.dataLayerHistory.length}`,
+      event: ga4EventName,
+      eventId: envelope.eventId,
+      pushedAt: new Date().toISOString(),
+      blockedByConsent: false,
+      payload: ga4Payload,
+    };
+    this.dataLayerHistory = [entry, ...this.dataLayerHistory].slice(0, 40);
   }
 
   captureClickIdsFromUrl(search: string): void {
@@ -257,8 +337,13 @@ export class TelemetryClient {
   resetConsentForDemo(): ConsentSnapshot {
     this.queue.clearAll();
     this.recentEvents = [];
+    this.dataLayerHistory = [];
+    if (typeof window !== 'undefined') {
+      window.dataLayer = [];
+    }
     this.identityManager.clearPersistedIdentity();
     const snap = this.consentManager.resetToPending();
+    this.recordConsentDataLayerEntry('default', snap);
     this.notifyInspector();
     return snap;
   }
@@ -393,6 +478,7 @@ export class TelemetryClient {
       this.queue.enqueuePreConsent(record);
       this.pushInspectorEntry(envelope, 'queued_pre_consent');
     } else if (this.isRecordPermitted(record.requiresAnalytics, record.requiresMarketing)) {
+      this.pushGa4ToDataLayer(envelope);
       this.queue.enqueueReady(record);
       this.pushInspectorEntry(envelope, 'queued_batch');
       this.scheduleFlush();
@@ -456,6 +542,7 @@ export class TelemetryClient {
         },
       };
 
+      this.pushGa4ToDataLayer(updatedEnvelope);
       this.queue.enqueueReady({
         ...item,
         envelope: updatedEnvelope,
@@ -627,6 +714,11 @@ export class TelemetryClient {
       cookies: this.storage.listClientCookies(),
       recentEvents: [...this.recentEvents],
       lastTransportResult: this.lastTransportResult,
+      gtm: {
+        migrationMode: this.pixelMigrationMode,
+        dataLayerHistory: [...this.dataLayerHistory],
+        tagInventory: getTagInventory(this.pixelMigrationMode),
+      },
     };
   }
 

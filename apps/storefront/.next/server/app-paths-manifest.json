@@ -1,6 +1,5 @@
 {
-  "/api/capi-status/route": "app/api/capi-status/route.js",
   "/api/collect/route": "app/api/collect/route.js",
-  "/checkout/page": "app/checkout/page.js",
+  "/api/capi-status/route": "app/api/capi-status/route.js",
   "/page": "app/page.js"
 }

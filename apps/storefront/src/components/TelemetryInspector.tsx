@@ -3,14 +3,16 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { useStorefront } from '@/context/StorefrontContext';
 import type { CapiRecord } from '@/lib/capi-store';
+import type { SgtmExecutionRecord } from '@/lib/sgtm-runner';
 
-type InspectorTab = 'events' | 'consent' | 'identity' | 'capi' | 'perf';
+type InspectorTab = 'events' | 'gtm' | 'consent' | 'identity' | 'capi' | 'perf';
 
 interface CapiApiSnapshot {
   totalRequestsReceived: number;
   totalEventsTracked: number;
   deduplicatedCount: number;
   records: CapiRecord[];
+  sgtmExecutions: SgtmExecutionRecord[];
 }
 
 export function TelemetryInspector() {
@@ -43,7 +45,7 @@ export function TelemetryInspector() {
   }, []);
 
   useEffect(() => {
-    if (inspectorOpen && activeTab === 'capi') {
+    if (inspectorOpen && (activeTab === 'capi' || activeTab === 'gtm')) {
       void fetchCapiStatus();
     }
   }, [inspectorOpen, activeTab, snapshot.queue.flushedCount, fetchCapiStatus]);
@@ -121,6 +123,7 @@ export function TelemetryInspector() {
         {(
           [
             ['events', `Events (${snapshot.recentEvents.length})`],
+            ['gtm', `GTM & GA4 (${snapshot.gtm.dataLayerHistory.length})`],
             ['consent', 'Consent & GCMv2'],
             ['identity', 'Identity & Cookies (ITP)'],
             ['capi', 'Server CAPI Dedup'],
@@ -208,6 +211,149 @@ export function TelemetryInspector() {
               ) : (
                 <div className="empty-state">Select an event to inspect its payload.</div>
               )}
+            </div>
+          </div>
+        )}
+
+        {activeTab === 'gtm' && (
+          <div className="gtm-pane" data-testid="gtm-inspector-pane">
+            <div className="capi-toolbar">
+              <span>
+                Pixel Migration Mode:{' '}
+                <strong>
+                  {snapshot.gtm.migrationMode === 'migrated_sgtm_cloud'
+                    ? 'Migrated (Client Pixels Retired -> sGTM & Cloud)'
+                    : 'Legacy (Client Pixels Active)'}
+                </strong>
+              </span>
+              <div className="btn-group">
+                <button
+                  type="button"
+                  data-testid="gtm-mode-migrated"
+                  className={`btn btn-xs ${
+                    snapshot.gtm.migrationMode === 'migrated_sgtm_cloud'
+                      ? 'btn-primary'
+                      : 'btn-ghost'
+                  }`}
+                  onClick={() => telemetry.setPixelMigrationMode('migrated_sgtm_cloud')}
+                >
+                  Migrated: sGTM Cloud
+                </button>
+                <button
+                  type="button"
+                  data-testid="gtm-mode-legacy"
+                  className={`btn btn-xs ${
+                    snapshot.gtm.migrationMode === 'legacy_client_pixels'
+                      ? 'btn-warn'
+                      : 'btn-ghost'
+                  }`}
+                  onClick={() => telemetry.setPixelMigrationMode('legacy_client_pixels')}
+                >
+                  Legacy: Client Pixels
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-xs btn-secondary"
+                  onClick={() => void fetchCapiStatus()}
+                >
+                  Refresh sGTM Logs
+                </button>
+              </div>
+            </div>
+
+            <div className="gtm-grid">
+              <div className="info-card">
+                <h4>GTM Tag Inventory &amp; Decommission Audit (Days 1–90)</h4>
+                <div className="capi-table-wrap">
+                  <table className="capi-table">
+                    <thead>
+                      <tr>
+                        <th>Tag / Template</th>
+                        <th>Container</th>
+                        <th>Status</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {snapshot.gtm.tagInventory.map((tag) => (
+                        <tr key={tag.id}>
+                          <td>
+                            <div>{tag.name}</div>
+                            <div className="muted-text" style={{ fontSize: '0.7rem' }}>
+                              {tag.impactNote}
+                            </div>
+                          </td>
+                          <td>
+                            <code>{tag.container}</code>
+                          </td>
+                          <td>
+                            <span className={`dedup-badge tag-${tag.status}`}>
+                              {tag.status.toUpperCase()}
+                            </span>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              <div className="info-card">
+                <h4>Live window.dataLayer (GCMv2 + GA4 Ecommerce)</h4>
+                <div className="dl-stack">
+                  {snapshot.gtm.dataLayerHistory.map((dl) => (
+                    <details key={dl.id} className="dl-item">
+                      <summary>
+                        <code>{dl.event}</code>
+                        {dl.eventId ? (
+                          <span className="muted-text"> · {dl.eventId}</span>
+                        ) : null}
+                      </summary>
+                      <pre className="json-pre">
+                        {JSON.stringify(dl.payload, null, 2)}
+                      </pre>
+                    </details>
+                  ))}
+                </div>
+              </div>
+
+              <div className="info-card">
+                <h4>Live sGTM Sandbox Executions (capi-dedup-tag.js)</h4>
+                {!capiData || capiData.sgtmExecutions.length === 0 ? (
+                  <div className="muted-text">
+                    No funnel events executed in sGTM sandbox yet. Grant consent and view/add a product.
+                  </div>
+                ) : (
+                  <div className="dl-stack">
+                    {capiData.sgtmExecutions.map((exec) => (
+                      <details key={exec.id} className="dl-item">
+                        <summary>
+                          <span
+                            className={`dedup-badge ${
+                              exec.outcome === 'dispatched'
+                                ? 'dedup-DEDUPLICATED'
+                                : exec.outcome === 'blocked_by_consent'
+                                  ? 'tag-retired_to_sgtm'
+                                  : 'dedup-BLOCKED_BY_CONSENT'
+                            }`}
+                          >
+                            {exec.outcome}
+                          </span>{' '}
+                          <strong>{exec.capiEventName}</strong>{' '}
+                          <span className="muted-text">({exec.eventId})</span>
+                        </summary>
+                        <div className="muted-text" style={{ fontSize: '0.72rem', margin: '0.25rem 0' }}>
+                          {exec.logs.join(' | ')}
+                        </div>
+                        {exec.capiPayload && (
+                          <pre className="json-pre">
+                            {JSON.stringify(exec.capiPayload, null, 2)}
+                          </pre>
+                        )}
+                      </details>
+                    ))}
+                  </div>
+                )}
+              </div>
             </div>
           </div>
         )}

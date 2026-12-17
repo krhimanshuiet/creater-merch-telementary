@@ -10,7 +10,7 @@
   "scripts": {
     "dev": "npm run dev --workspace=apps/storefront",
     "build": "npm run build --workspace=packages/telemetry-sdk && npm run build --workspace=apps/storefront",
-    "typecheck": "npm run typecheck --workspace=packages/telemetry-sdk && npm run typecheck --workspace=apps/storefront",
+    "typecheck": "npm run build --workspace=packages/telemetry-sdk && npm run typecheck --workspace=packages/telemetry-sdk && npm run typecheck --workspace=apps/storefront",
     "test": "vitest run",
     "test:watch": "vitest",
     "test:e2e": "playwright test"

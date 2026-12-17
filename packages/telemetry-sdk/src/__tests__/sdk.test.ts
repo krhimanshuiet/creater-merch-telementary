@@ -198,4 +198,68 @@ describe('@merch/telemetry-sdk', () => {
     expect(generateEventId('order_1001_purchase')).toBe('evt_order_1001_purchase');
     expect(generateEventId('evt_order_1001_purchase')).toBe('evt_order_1001_purchase');
   });
+
+  it('pushes GA4 ecommerce events to window.dataLayer with ecommerce:null reset only after consent', () => {
+    const fetchMock = vi.fn(async () => new Response('{"ok":true}', { status: 200 }));
+    const client = new TelemetryClient({
+      brandId: 'redbubble',
+      fetchImpl: fetchMock as unknown as typeof fetch,
+      autoBindLifecycle: false,
+    });
+
+    client.track('AddedToCart', {
+      productId: 'art-1',
+      sku: 'SKU-1',
+      title: 'Space Cat Hoodie',
+      artistId: 'artist_1',
+      quantity: 1,
+      price: 48,
+      cartValue: 48,
+      currency: 'USD',
+    });
+
+    // Only default consent command should exist in dataLayer prior to consent.
+    expect(window.dataLayer?.some((entry) => (entry as { event?: string }).event === 'add_to_cart')).toBe(
+      false,
+    );
+
+    client.updateConsent({ analytics: true, marketing: true });
+
+    const dl = window.dataLayer ?? [];
+    const nullResetIdx = dl.findIndex(
+      (entry) =>
+        typeof entry === 'object' &&
+        entry !== null &&
+        'ecommerce' in entry &&
+        (entry as { ecommerce: unknown }).ecommerce === null,
+    );
+    const addToCartIdx = dl.findIndex(
+      (entry) =>
+        typeof entry === 'object' &&
+        entry !== null &&
+        (entry as { event?: string }).event === 'add_to_cart',
+    );
+
+    expect(nullResetIdx).toBeGreaterThan(-1);
+    expect(addToCartIdx).toBeGreaterThan(nullResetIdx);
+
+    const addEvent = dl[addToCartIdx] as { ecommerce: { value: number; items: Array<{ item_id: string }> } };
+    expect(addEvent.ecommerce.value).toBe(48);
+    expect(addEvent.ecommerce.items[0]?.item_id).toBe('art-1');
+
+    expect(
+      client
+        .getInspectorSnapshot()
+        .gtm.tagInventory.find((t) => t.id === 'tag_legacy_meta_pixel')?.status,
+    ).toBe('retired_to_sgtm');
+
+    client.setPixelMigrationMode('legacy_client_pixels');
+    expect(
+      client
+        .getInspectorSnapshot()
+        .gtm.tagInventory.find((t) => t.id === 'tag_legacy_meta_pixel')?.status,
+    ).toBe('active_legacy');
+
+    client.destroy();
+  });
 });

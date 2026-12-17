@@ -37,6 +37,24 @@ test.describe('CreatorMerch Telemetry QA Suite', () => {
     const preConsentKpi = await page.getByTestId('kpi-preconsent').textContent();
     const countMatch = preConsentKpi?.match(/Pre-Consent Queue:\s*(\d+)/);
     expect(Number(countMatch?.[1] ?? 0)).toBeGreaterThanOrEqual(3);
+
+    const dlState = await page.evaluate(() => window.dataLayer ?? []);
+    const hasDefaultDenied = dlState.some(
+      (item) =>
+        Array.isArray(item) &&
+        item[0] === 'consent' &&
+        item[1] === 'default' &&
+        (item[2] as { ad_storage?: string })?.ad_storage === 'denied',
+    );
+    const hasLeakedGa4 = dlState.some(
+      (item) =>
+        typeof item === 'object' &&
+        item !== null &&
+        !Array.isArray(item) &&
+        ['view_item', 'add_to_cart'].includes(String((item as { event?: string }).event)),
+    );
+    expect(hasDefaultDenied).toBe(true);
+    expect(hasLeakedGa4).toBe(false);
   });
 
   test('Consent Race Condition: buffers slow-CMP events and flushes in order on Accept All', async ({
@@ -216,5 +234,74 @@ test.describe('CreatorMerch Telemetry QA Suite', () => {
     const perfPaneText = await page.getByTestId('telemetry-inspector').textContent();
     expect(perfPaneText).toContain('typed_sdk');
     expect(perfPaneText).toContain('legacy_sync_dom');
+  });
+
+  test('GTM & GA4 Pipeline: typed dataLayer ecommerce events, migration audit & live sGTM sandbox execution', async ({
+    page,
+    request,
+  }) => {
+    await page.goto('/?fbclid=IwAR_GTM_Flow');
+    await page.getByTestId('cmp-accept-all').click();
+
+    await page.getByTestId('product-link-art-space-cat').click();
+    await page.getByTestId('pdp-add-to-cart').click();
+
+    // Verify GA4 dataLayer contains { ecommerce: null } reset and typed add_to_cart payload.
+    const dataLayer = await page.evaluate(() => window.dataLayer ?? []);
+    const addToCartEvent = dataLayer.find(
+      (entry) =>
+        typeof entry === 'object' &&
+        entry !== null &&
+        !Array.isArray(entry) &&
+        (entry as { event?: string }).event === 'add_to_cart',
+    ) as
+      | {
+          event: string;
+          event_id: string;
+          ecommerce: { value: number; items: Array<{ item_id: string }> };
+        }
+      | undefined;
+
+    expect(addToCartEvent).toBeDefined();
+    expect(addToCartEvent?.event_id).toMatch(/^evt_/);
+    expect(addToCartEvent?.ecommerce.items[0]?.item_id).toBe('art-space-cat');
+
+    // Verify live sGTM sandbox runner executed capi-dedup-tag.js on /api/collect.
+    await expect
+      .poll(
+        async () => {
+          const res = await request.get('/api/capi-status');
+          const json = (await res.json()) as {
+            sgtmExecutions: Array<{
+              eventId: string;
+              capiEventName: string;
+              outcome: string;
+              templateName: string;
+            }>;
+          };
+          return json.sgtmExecutions.find(
+            (ex) =>
+              ex.eventId === addToCartEvent?.event_id &&
+              ex.capiEventName === 'AddToCart' &&
+              ex.outcome === 'dispatched',
+          );
+        },
+        { timeout: 6000 },
+      )
+      .toBeDefined();
+
+    // Open GTM & GA4 inspector tab and test Legacy vs Migrated tag inventory switch.
+    await page.getByTestId('inspector-tab-gtm').click();
+    const gtmPane = page.getByTestId('gtm-inspector-pane');
+    await expect(gtmPane).toBeVisible();
+    await expect(gtmPane).toContainText('RETIRED_TO_SGTM');
+    await expect(gtmPane).toContainText('capi-dedup-tag.js');
+
+    await page.getByTestId('gtm-mode-legacy').click();
+    await expect(gtmPane).toContainText('ACTIVE_LEGACY');
+    const modeFlag = await page.evaluate(
+      () => (window as unknown as Record<string, unknown>).__CM_PIXEL_MIGRATION_MODE__,
+    );
+    expect(modeFlag).toBe('legacy_client_pixels');
   });
 });
