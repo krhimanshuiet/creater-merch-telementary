@@ -35,3 +35,20 @@ flowchart LR
     PXY -->|"Stores browser event\nwith event_id"| CAPI["5b. Mock RudderStack &\nCAPI Deduplicator"]
     CHK["POST /api/checkout\n(Server Order Webhook\nwith SAME event_id)"] -->|"Matches browser event_id"| CAPI
 ```
+
+Why Are We Doing This? (The Problem)
+
+On marketplaces like Redbubble and TeePublic, marketing teams spend millions on Meta/Google ads and lifecycle emails. Those campaigns rely on accurate data about what shoppers view, add to cart, and buy.
+
+When tracking is bolted onto React components the traditional way (pasting third-party pixels and GTM click scrapers), four expensive problems happen:
+
+Broken Data & Double-Counted Revenue: A UI developer renames a CSS button class and "Add to Cart" tracking silently dies for weeks—or both the browser pixel and backend order webhook report the same order, making Meta Ads think revenue is 2× higher than reality.
+Privacy / Legal Risk: If a shopper clicks a product before the cookie banner finishes loading, naive pixels fire before consent—violating GDPR/CCPA.
+Slow Website = Lost Sales: Loading 10 marketing scripts in the shopper's browser makes mobile taps laggy (hurting Google Core Web Vitals and checkout conversion).
+Ad-Blockers & Safari Blind Spots: 15–30% of browser pixels get blocked by ad-blockers or wiped early by Safari, blinding ad bidding algorithms.
+What Do We Achieve After Doing This? (The Business Outcomes)
+One Shared Tracking Standard Across Both Brands: Redbubble and TeePublic use one unified TypeScript tracking library, so analytics dashboards and data warehouses receive clean, consistent product/order data with zero typos.
+Zero Compliance Leaks (Without Losing Early Clicks): Events triggered before the user answers the cookie banner are safely held in memory—never sent until consent is granted, and immediately dropped if declined.
+Higher Ad Efficiency (ROAS): Sending events through our own server + matching browser and server purchases with a single ID recovers ad-blocker losses without double-counting orders.
+Faster Storefront Speed: Retiring heavy browser pixels in favor of server-side routing keeps button clicks snappy (< 2ms overhead).
+Automated Safety Net: Automated browser tests catch broken tracking in CI/CD before code ever reaches production.
