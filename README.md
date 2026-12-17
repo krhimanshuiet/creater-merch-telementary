@@ -20,10 +20,13 @@ npm run dev         # Starts storefront + Live Telemetry Inspector on http://loc
 npm run test:e2e    # Runs Playwright automated telemetry network QA suite
 ```
 
-## 3-Minute Demo Flow
-
-1. Open `http://localhost:3000/?slowCmp=1&fbclid=IwAR_DemoClick_CaseSensitive` with Chrome DevTools **Network** tab filtered to `/api/collect`.
-2. Notice the **CMP Initializing** pill while the banner hasn't popped up yet. Click **+ Add to Cart** immediately -> observe **0 requests** fired and events queued safely in the Inspector (`Pre-Consent Queue`).
-3. Click **Accept All** -> observe a single batched `keepalive` POST to `/api/collect` with `PageViewed` and `AddedToCart` in chronological order, plus `_fbp`, `_fbc`, and `HttpOnly` `_cm_1p_sid` / `_cm_1p_fbc` cookies.
-4. Open a Product Detail Page -> compare **Add to Cart (Typed SDK)** (`< 2ms`) vs. **Simulate Legacy Blocking Pixel (INP Spike)** (`> 50ms`) in the **INP & Long Tasks** tab.
-5. Proceed to `/checkout` -> click **Complete Order** -> inspect the **Server CAPI Dedup** tab showing `DEDUPLICATED` where Browser SDK and Server Webhook matched on `event_id`.
+flowchart LR
+    U["1. Shopper Action\n(Clicks Add to Cart / Checkout)"] -->|"Typed React callback\n(No CSS scraping)"| SDK["2. @merch/telemetry-sdk\n(Zod Schema + Consent Gate)"]
+    SDK -->|"If CMP not answered yet"| Q1["preConsentQueue\n(Memory Buffer, max 100)\n0 Network Calls / 0 Cookies"]
+    SDK -->|"If Consent Granted"| Q2["readyQueue + GA4 dataLayer\n(Clears ecommerce:null,\nBatch max 5 / 1.2s)"]
+    Q1 -->|"User clicks Accept All"| Q2
+    Q2 -->|"setTimeout(0) yields past paint\n(Protects INP < 2ms)"| TR["3. Transport Layer\n(fetch keepalive OR\nsendBeacon on tab exit)"]
+    TR -->|"POST /api/collect\n(1st-Party Proxy)"| PXY["4. Next.js Edge / Collector\n(Sets HttpOnly cookies\nfor Safari ITP)"]
+    PXY -->|"Runs real sGTM template\nin Node vm"| SGTM["5a. sGTM Sandbox\n(capi-dedup-tag.js)"]
+    PXY -->|"Stores browser event\nwith event_id"| CAPI["5b. Mock RudderStack &\nCAPI Deduplicator"]
+    CHK["POST /api/checkout\n(Server Order Webhook\nwith SAME event_id)"] -->|"Matches browser event_id"| CAPI
